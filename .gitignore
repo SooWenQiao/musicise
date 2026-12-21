@@ -1,0 +1,15 @@
+node_modules/
+dist/
+coverage/
+*.log
+.env
+.env.*
+.DS_Store
+# Never commit private recordings
+recordings/
+*.webm
+*.m4a
+*.mp3
+*.wav
+!tests/fixtures/**/*.wav
+e2e/screenshots/
