@@ -1,6 +1,6 @@
 # Musicise
 
-Hum a melody, turn it into music, then play and move to it.
+Hum a melody, turn it into music, then play and move to it. To fill your waiting time with music and exercise.
 
 Musicise is a local-first web app for people with no musical training. You record (or import) a hum, it detects the notes, and you can tidy them up in a beginner-friendly editor, hear them on a virtual instrument and save them to your library. Rhythm-game and exercise modes are next.
 
