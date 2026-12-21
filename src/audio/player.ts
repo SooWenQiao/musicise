@@ -1,6 +1,6 @@
 import type { InstrumentId, MusicalNote } from '../domain/types';
 import { ensureRunning, getAudioContext, outputLatency } from './context';
-import { scheduleNotes, type ScheduledPlayback } from './synth';
+import { scheduleClicks, scheduleNotes, type ScheduledPlayback } from './synth';
 import { audiblePosition, pause, play, seek, stoppedTransport, type TransportState } from './transport';
 
 /**
@@ -14,6 +14,8 @@ export interface PlayerSource {
   buffer?: AudioBuffer | null;
   bufferVolume?: number;
   duration: number;
+  /** Optional beat clicks (exercise / practice). */
+  clicks?: { beats: number[]; downbeats: number[]; volume: number } | null;
   /** Optional loop region (seconds). */
   loop?: { start: number; end: number } | null;
 }
@@ -21,6 +23,7 @@ export interface PlayerSource {
 export class Player {
   private transport: TransportState = stoppedTransport();
   private scheduled: ScheduledPlayback | null = null;
+  private clicks: ScheduledPlayback | null = null;
   private bufferNode: AudioBufferSourceNode | null = null;
   private bufferGain: GainNode | null = null;
   private source: PlayerSource = { duration: 0 };
@@ -57,6 +60,10 @@ export class Player {
     const inRange = (this.source.notes ?? []).filter((n) => n.start < end);
     if (this.source.notes && this.source.instrument) {
       this.scheduled = scheduleNotes(ctx, ctx.destination, inRange.map((n) => ({ ...n, duration: Math.min(n.duration, end - n.start) })), this.source.instrument, startAt, from);
+    }
+    const c = this.source.clicks;
+    if (c && c.volume > 0) {
+      this.clicks = scheduleClicks(ctx, ctx.destination, c.beats.filter((b) => b < end), new Set(c.downbeats), startAt, from, c.volume);
     }
     if (this.source.buffer) {
       const node = ctx.createBufferSource();
@@ -107,6 +114,8 @@ export class Player {
     this.endTimer = null;
     this.scheduled?.stop();
     this.scheduled = null;
+    this.clicks?.stop();
+    this.clicks = null;
     try {
       this.bufferNode?.stop();
     } catch {

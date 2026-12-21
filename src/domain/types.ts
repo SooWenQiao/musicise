@@ -115,6 +115,8 @@ export interface AudioAsset {
   createdAt: number;
   /** Size of the stored blob in bytes. */
   size: number;
+  /** Cached beat analysis (imported songs), so it runs once per file. */
+  beatAnalysis?: { bpm: number; beats: BeatMap; tempo: TempoMap; confidence: number };
 }
 
 export interface Composition {
@@ -131,4 +133,97 @@ export interface Composition {
   variants: MelodyVariant[];
   /** Pitch analysis of the source, kept for display / re-analysis. */
   pitchTrack?: PitchTrack;
+}
+
+/* ---------------- Rhythm + exercise (Phase 4/5) ---------------- */
+
+/** A vertical lane in a rhythm or exercise session (e.g. left foot, palm, fingertips). */
+export interface LaneDef {
+  id: string;
+  label: string;
+  /** One or two characters shown on the lane's hit zone. */
+  short: string;
+  color: string;
+}
+
+export type BodyPart = 'feet' | 'hands' | 'full-body';
+
+/** A movement the guide can ask for. Generic so the same engine drives feet, hands, HIIT, etc. */
+export interface ExerciseMovement {
+  id: string;
+  name: string;
+  /** Lanes this movement occupies. Two lanes = both sides at once. */
+  lanes: string[];
+  kind: 'tap' | 'hold';
+  /** Hold length in beats (hold movements only). */
+  holdBeats?: number;
+  /** Short instruction shown as the note arrives. */
+  cue: string;
+  /** Shown when a hold ends. */
+  releaseCue?: string;
+  /**
+   * Safety: minimum seconds between two repetitions on the same lane. The
+   * generator skips beats rather than violate this, so fast songs get
+   * movements on every 2nd or 4th beat automatically.
+   */
+  minIntervalSec: number;
+  /** 1 = light, 3 = vigorous. Filters movements by chosen intensity. */
+  intensity: 1 | 2 | 3;
+  /** Pose the guide character should show. */
+  pose: GuidePose;
+}
+
+export type GuidePose =
+  | 'toe-raise'
+  | 'heel-raise'
+  | 'foot-tap'
+  | 'palm-tap'
+  | 'finger-tap'
+  | 'knee-lift'
+  | 'squat'
+  | 'punch'
+  | 'jack';
+
+export interface ExerciseRoutine {
+  id: string;
+  name: string;
+  tagline: string;
+  bodyPart: BodyPart;
+  posture: 'seated' | 'standing' | 'desk';
+  lanes: LaneDef[];
+  movements: ExerciseMovement[];
+  /** Work/rest structure. Rest periods have no movements. */
+  workSec: number;
+  restSec: number;
+  /** Movement sets rotated per work block (ids of movements). */
+  blocks: string[][];
+}
+
+export type Difficulty = 'gentle' | 'steady' | 'energetic';
+
+export interface RhythmEvent {
+  id: string;
+  /** Seconds on the session timeline when the movement should happen. */
+  time: number;
+  /** 0 for taps; seconds for holds. */
+  duration: number;
+  lanes: string[];
+  movementId: string;
+}
+
+export interface SessionSection {
+  kind: 'warmup' | 'work' | 'rest' | 'cooldown';
+  start: number;
+  end: number;
+  /** Movement names used in this section, for the "up next" display. */
+  label: string;
+}
+
+export interface RhythmMap {
+  routineId: string;
+  difficulty: Difficulty;
+  bpm: number;
+  durationSec: number;
+  events: RhythmEvent[];
+  sections: SessionSection[];
 }

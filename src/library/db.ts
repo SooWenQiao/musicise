@@ -64,6 +64,10 @@ export async function listAssets(): Promise<AudioAsset[]> {
   return (await (await db()).getAllFromIndex('assets', 'createdAt')).reverse();
 }
 
+export async function updateAsset(asset: AudioAsset): Promise<void> {
+  await (await db()).put('assets', asset);
+}
+
 export async function renameAsset(id: Id, name: string): Promise<void> {
   const d = await db();
   const a = await d.get('assets', id);

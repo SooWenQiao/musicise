@@ -3,8 +3,9 @@ import { newId } from '../domain/id';
 import { bufferChannels, decodeAudioFile } from '../audio/context';
 import type { TranscriptionResult } from '../music/transcribe';
 import type { WorkerRequest, WorkerResponse } from '../workers/transcribe.worker';
+import type { BeatsRequest, BeatsResponse } from '../workers/beats.worker';
 import { cloneNotes } from '../music/transcribe';
-import { getAudioBlob, saveAudio, saveComposition } from '../library/db';
+import { getAudioBlob, saveAudio, saveComposition, updateAsset } from '../library/db';
 
 /** Runs transcription off the main thread so the UI stays responsive. */
 export function transcribeInWorker(buffer: AudioBuffer): Promise<TranscriptionResult> {
@@ -72,4 +73,26 @@ export function downloadBytes(bytes: Uint8Array | Blob, filename: string, type: 
 
 export function safeFilename(s: string): string {
   return s.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-').slice(0, 60) || 'musicise';
+}
+
+/** Beat-track an imported song off the main thread and cache the result on the asset. */
+export async function ensureBeatAnalysis(asset: AudioAsset, buffer: AudioBuffer): Promise<NonNullable<AudioAsset['beatAnalysis']>> {
+  if (asset.beatAnalysis) return asset.beatAnalysis;
+  const result = await new Promise<ReturnType<typeof import('../rhythm/beatTrack').trackBeats>>((resolve, reject) => {
+    const worker = new Worker(new URL('../workers/beats.worker.ts', import.meta.url), { type: 'module' });
+    worker.onmessage = (e: MessageEvent<BeatsResponse>) => {
+      worker.terminate();
+      if (e.data.ok) resolve(e.data.result);
+      else reject(new Error(e.data.message));
+    };
+    worker.onerror = (e) => {
+      worker.terminate();
+      reject(new Error(e.message || 'Beat analysis failed.'));
+    };
+    const msg: BeatsRequest = { channels: bufferChannels(buffer).map((c) => c.slice()), sampleRate: buffer.sampleRate };
+    worker.postMessage(msg, msg.channels.map((c) => c.buffer));
+  });
+  const analysis = { bpm: result.bpm, beats: result.beats, tempo: result.tempo, confidence: result.confidence };
+  await updateAsset({ ...asset, beatAnalysis: analysis });
+  return analysis;
 }

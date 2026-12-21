@@ -114,6 +114,47 @@ export function scheduleNotes(ctx: Ctx, dest: AudioNode, notes: MusicalNote[], i
   };
 }
 
+/**
+ * Soft percussive beat clicks (accented on downbeats) so a looped hum feels
+ * like a groove and the user can feel the pulse during exercise.
+ */
+export function scheduleClicks(ctx: Ctx, dest: AudioNode, beats: number[], downbeats: Set<number>, startAt: number, fromSec = 0, volume = 0.5): ScheduledPlayback {
+  const bus = ctx.createGain();
+  bus.gain.value = volume;
+  bus.connect(dest);
+  const oscs: OscillatorNode[] = [];
+  for (const b of beats) {
+    if (b < fromSec - 1e-6) continue;
+    const t = startAt + (b - fromSec);
+    const accent = downbeats.has(b);
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.frequency.setValueAtTime(accent ? 150 : 110, t);
+    o.frequency.exponentialRampToValueAtTime(45, t + 0.12);
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(accent ? 0.9 : 0.55, t + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+    o.connect(g).connect(bus);
+    o.start(t);
+    o.stop(t + 0.2);
+    oscs.push(o);
+  }
+  return {
+    stop() {
+      const now = (ctx as AudioContext).currentTime;
+      bus.gain.setTargetAtTime(0, now, 0.01);
+      oscs.forEach((o) => {
+        try {
+          o.stop(now + 0.05);
+        } catch {
+          /* already stopped */
+        }
+      });
+      setTimeout(() => bus.disconnect(), 300);
+    },
+  };
+}
+
 /** Short audition blip when the user drags or clicks a note. */
 export function previewNote(ctx: AudioContext, instrument: InstrumentId, pitch: number): void {
   const pb = scheduleNotes(ctx, ctx.destination, [{ id: 'p', pitch, start: 0, duration: 0.25, velocity: 0.7 }], instrument, ctx.currentTime + 0.01);

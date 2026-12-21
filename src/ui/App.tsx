@@ -7,6 +7,7 @@ import { StudioPage } from './pages/StudioPage';
 import { LibraryPage } from './pages/LibraryPage';
 import { ComingSoonPage } from './pages/ComingSoonPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { ExercisePage } from './pages/ExercisePage';
 import { ToastContext } from './toast';
 
 const NAV: Array<{ route: Route['name']; label: string; icon: string; href: string; soon?: boolean }> = [
@@ -15,7 +16,7 @@ const NAV: Array<{ route: Route['name']; label: string; icon: string; href: stri
   { route: 'studio', label: 'Studio', icon: 'studio', href: '#/studio' },
   { route: 'library', label: 'Library', icon: 'library', href: '#/library' },
   { route: 'play', label: 'Play', icon: 'game', href: '#/play', soon: true },
-  { route: 'exercise', label: 'Exercise', icon: 'exercise', href: '#/exercise', soon: true },
+  { route: 'exercise', label: 'Exercise', icon: 'exercise', href: '#/exercise' },
   { route: 'settings', label: 'Settings', icon: 'settings', href: '#/settings' },
 ];
 
@@ -74,7 +75,7 @@ function renderRoute(route: Route) {
     case 'play':
       return <ComingSoonPage kind="play" />;
     case 'exercise':
-      return <ComingSoonPage kind="exercise" />;
+      return <ExercisePage />;
     case 'settings':
       return <SettingsPage />;
   }

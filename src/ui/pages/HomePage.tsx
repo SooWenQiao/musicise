@@ -31,12 +31,12 @@ export function HomePage() {
           </a>
         </div>
         <div className="flow" aria-label="What you can do">
-          {['Capture', 'Create', 'Compose', 'Collect'].map((s) => (
+          {['Capture', 'Create', 'Compose', 'Collect', 'Exercise'].map((s) => (
             <span className="step live" key={s}>
               {s}
             </span>
           ))}
-          {['Play', 'Exercise', 'Share'].map((s) => (
+          {['Play', 'Share'].map((s) => (
             <span className="step" key={s} title="Coming later">
               {s} · soon
             </span>

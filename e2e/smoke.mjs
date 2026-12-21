@@ -87,6 +87,47 @@ try {
   await Promise.race([page.waitForURL(/#\/studio\//, { timeout: 30000 }), page.getByRole('alert').waitFor({ timeout: 30000 })]);
   step(`fake-mic analysis finished: ${page.url().includes('studio') ? 'melody created' : await page.getByRole('alert').textContent()}`);
 
+  // ---------------- Workflow B: exercise ----------------
+  for (const [name, file] of [['Seated foot rhythm', '06-exercise-feet'], ['Table hand drumming', '07-exercise-hands'], ['Cardio intervals', '08-exercise-cardio']]) {
+    await page.goto(`http://localhost:${PORT}/#/`);
+    await page.goto(`http://localhost:${PORT}/#/exercise`);
+    await page.getByRole('radio', { name: new RegExp(name) }).click();
+    await page.getByRole('radio', { name: /Starter groove/ }).click();
+    await page.getByRole('radio', { name: '1 min' }).click();
+    await page.getByRole('button', { name: 'Start workout' }).click();
+    await page.locator('canvas.stage').waitFor();
+    await page.waitForTimeout(name === 'Cardio intervals' ? 9000 : 6000);
+    await shot(file);
+    step(`${name}: session running`);
+  }
+  // pause freezes the clock, resume continues, end shows summary
+  await page.getByRole('button', { name: 'Pause' }).click();
+  const t1 = await page.locator('.ex-side p').textContent();
+  await page.waitForTimeout(1500);
+  const t2 = await page.locator('.ex-side p').textContent();
+  if (t1 !== t2) throw new Error(`clock moved while paused: ${t1} -> ${t2}`);
+  await page.getByRole('button', { name: 'Resume' }).click();
+  await page.waitForTimeout(1200);
+  step('pause / resume hold the clock');
+  await page.getByRole('button', { name: 'End session' }).click();
+  await page.getByText(/movements guided/).waitFor();
+  await shot('09-exercise-summary');
+  step('summary shown');
+
+  // Imported song: a generated 20 s drum loop at 120 BPM goes through beat tracking
+  await page.goto(`http://localhost:${PORT}/#/`);
+  await page.goto(`http://localhost:${PORT}/#/exercise`);
+  await page.locator('input[type=file]').setInputFiles({ name: 'drum-loop.wav', mimeType: 'audio/wav', buffer: drumWav(120, 20) });
+  await page.getByRole('radio', { name: /drum-loop/ }).waitFor();
+  await page.getByRole('radio', { name: /drum-loop/ }).click();
+  await page.getByRole('button', { name: 'Start workout' }).click();
+  await page.locator('canvas.stage').waitFor({ timeout: 30000 });
+  const bpmText = await page.locator('.ex-bpm').textContent();
+  step(`imported song beat-tracked at ${bpmText} BPM`);
+  if (Math.abs(Number(bpmText) - 120) > 3) throw new Error(`expected ~120 BPM, got ${bpmText}`);
+  await page.waitForTimeout(5000);
+  await shot('10-exercise-import');
+
   if (errors.length) throw new Error(`console errors:\n${errors.join('\n')}`);
   console.log('E2E PASS');
 } catch (e) {
@@ -96,4 +137,27 @@ try {
 } finally {
   await browser.close();
   await server.close();
+}
+
+function drumWav(bpm, seconds) {
+  const sr = 22050;
+  const n = sr * seconds;
+  const data = new Int16Array(n);
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff) * 2 - 1;
+  for (let k = 0; k * (60 / bpm) < seconds; k++) {
+    const s0 = Math.floor(k * (60 / bpm) * sr);
+    for (let i = 0; i < 0.18 * sr && s0 + i < n; i++) {
+      const t = i / sr;
+      data[s0 + i] += 16000 * (k % 4 === 0 ? 1 : 0.7) * Math.exp(-t * 22) * Math.sin(2 * Math.PI * (55 + 90 * Math.exp(-t * 40)) * t);
+    }
+    const h = Math.floor((k + 0.5) * (60 / bpm) * sr);
+    for (let i = 0; i < 0.04 * sr && h + i < n; i++) data[h + i] += 3000 * Math.exp(-(i / sr) * 120) * rnd();
+  }
+  const buf = Buffer.alloc(44 + n * 2);
+  buf.write('RIFF', 0); buf.writeUInt32LE(36 + n * 2, 4); buf.write('WAVE', 8); buf.write('fmt ', 12);
+  buf.writeUInt32LE(16, 16); buf.writeUInt16LE(1, 20); buf.writeUInt16LE(1, 22); buf.writeUInt32LE(sr, 24);
+  buf.writeUInt32LE(sr * 2, 28); buf.writeUInt16LE(2, 32); buf.writeUInt16LE(16, 34); buf.write('data', 36); buf.writeUInt32LE(n * 2, 40);
+  for (let i = 0; i < n; i++) buf.writeInt16LE(data[i], 44 + i * 2);
+  return buf;
 }
