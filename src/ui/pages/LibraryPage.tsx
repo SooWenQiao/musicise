@@ -5,8 +5,10 @@ import { keyLabel } from '../../music/key';
 import { melodyEnd } from '../../composition/editing';
 import { Icon } from '../components/Icon';
 import { MiniRoll } from '../components/MiniRoll';
+import { ConfirmButton } from '../components/ConfirmButton';
 import { createCompositionFromAsset, loadAssetBuffer } from '../analysis';
 import { navigate } from '../router';
+import { setWarnings } from '../handoff';
 import { useToast } from '../toast';
 
 export function LibraryPage() {
@@ -38,8 +40,8 @@ export function LibraryPage() {
       if (!buf) throw new Error('That recording could not be found.');
       const instrument = await getSetting<InstrumentId>('defaultInstrument', 'piano');
       const { composition, warnings } = await createCompositionFromAsset(a, buf, instrument);
-      sessionStorage.setItem(`warnings:${composition.id}`, JSON.stringify(warnings));
-      navigate(`studio/${composition.id}`);
+      setWarnings(composition.id, warnings);
+      navigate(`studio-${composition.id}`);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -56,7 +58,7 @@ export function LibraryPage() {
             Your songs and the original recordings they came from.
           </p>
         </div>
-        <a className="btn primary" href="#/create">
+        <a className="btn primary" href="#create">
           <Icon name="mic" /> New idea
         </a>
       </div>
@@ -88,20 +90,18 @@ export function LibraryPage() {
                   Edited {new Date(c.updatedAt).toLocaleString()}
                 </span>
                 <div className="row">
-                  <a className="btn small primary" href={`#/studio/${c.id}`}>
+                  <a className="btn small primary" href={`#studio-${c.id}`}>
                     Open
                   </a>
-                  <button
-                    className="btn small ghost danger"
-                    onClick={async () => {
-                      if (!window.confirm(`Delete “${c.title}”? The original recording stays in your library.`)) return;
+                  <ConfirmButton
+                    onConfirm={async () => {
                       await deleteComposition(c.id);
-                      toast('Song deleted');
+                      toast('Song deleted. Its recording is still in your library.');
                       refresh();
                     }}
                   >
                     <Icon name="trash" size={16} /> Delete
-                  </button>
+                  </ConfirmButton>
                 </div>
               </article>
             );
@@ -147,11 +147,9 @@ export function LibraryPage() {
               <button className="btn small" onClick={() => reanalyse(a)} disabled={busy !== null}>
                 {busy === a.id ? <div className="spinner" style={{ width: 14, height: 14, borderWidth: 2 }} /> : <Icon name="sparkle" size={16} />} New melody
               </button>
-              <button
-                className="btn small ghost danger"
-                aria-label="Delete recording"
-                onClick={async () => {
-                  if (!window.confirm(`Delete the recording “${a.name}”? This can't be undone.`)) return;
+              <ConfirmButton
+                ariaLabel="Delete recording"
+                onConfirm={async () => {
                   try {
                     await deleteAsset(a.id);
                     toast('Recording deleted');
@@ -162,7 +160,7 @@ export function LibraryPage() {
                 }}
               >
                 <Icon name="trash" size={16} />
-              </button>
+              </ConfirmButton>
             </div>
           ))}
         </div>

@@ -2,28 +2,59 @@ import type { AudioAsset, Composition, InstrumentId } from '../domain/types';
 import { newId } from '../domain/id';
 import { bufferChannels, decodeAudioFile } from '../audio/context';
 import type { TranscriptionResult } from '../music/transcribe';
-import type { WorkerRequest, WorkerResponse } from '../workers/transcribe.worker';
-import type { BeatsRequest, BeatsResponse } from '../workers/beats.worker';
+import type { WorkerRequest } from '../workers/transcribe.worker';
+import type { BeatsRequest } from '../workers/beats.worker';
+import TranscribeWorker from '../workers/transcribe.worker?worker&inline';
+import BeatsWorker from '../workers/beats.worker?worker&inline';
+import { transcribe } from '../music/transcribe';
+import { trackBeats } from '../rhythm/beatTrack';
 import { cloneNotes } from '../music/transcribe';
 import { getAudioBlob, saveAudio, saveComposition, updateAsset } from '../library/db';
 
-/** Runs transcription off the main thread so the UI stays responsive. */
-export function transcribeInWorker(buffer: AudioBuffer): Promise<TranscriptionResult> {
+/**
+ * Runs heavy analysis in an inlined Web Worker. If the worker can't start
+ * (some sandboxed embeds refuse blob workers), the same pure function runs on
+ * the main thread instead, so the feature still works, just less smoothly.
+ */
+function runAnalysis<Req extends { channels: Float32Array[] }, Res>(make: () => Worker, req: Req, inline: (r: Req) => Res): Promise<Res> {
   return new Promise((resolve, reject) => {
-    const worker = new Worker(new URL('../workers/transcribe.worker.ts', import.meta.url), { type: 'module' });
-    worker.onmessage = (e: MessageEvent<WorkerResponse>) => {
+    const fallback = () =>
+      setTimeout(() => {
+        try {
+          resolve(inline(req));
+        } catch (e) {
+          reject(e);
+        }
+      }, 30);
+    let worker: Worker;
+    try {
+      worker = make();
+    } catch {
+      fallback();
+      return;
+    }
+    let answered = false;
+    worker.onmessage = (e: MessageEvent<{ ok: true; result: Res } | { ok: false; message: string }>) => {
+      answered = true;
       worker.terminate();
       if (e.data.ok) resolve(e.data.result);
       else reject(new Error(e.data.message));
     };
     worker.onerror = (e) => {
       worker.terminate();
-      reject(new Error(e.message || 'Analysis failed.'));
+      if (!answered) {
+        e.preventDefault?.();
+        fallback();
+      }
     };
-    // Copy channels: transferring would detach the AudioBuffer's storage.
-    const msg: WorkerRequest = { channels: bufferChannels(buffer).map((c) => c.slice()), sampleRate: buffer.sampleRate };
-    worker.postMessage(msg, msg.channels.map((c) => c.buffer));
+    // Copies, not transfers: the main-thread fallback may still need the data
+    worker.postMessage({ ...req, channels: req.channels.map((c) => c.slice()) });
   });
+}
+
+export function transcribeInWorker(buffer: AudioBuffer): Promise<TranscriptionResult> {
+  const req: WorkerRequest = { channels: bufferChannels(buffer), sampleRate: buffer.sampleRate };
+  return runAnalysis(() => new TranscribeWorker(), req, (r) => transcribe(r));
 }
 
 export function defaultTitle(date = new Date()): string {
@@ -78,20 +109,8 @@ export function safeFilename(s: string): string {
 /** Beat-track an imported song off the main thread and cache the result on the asset. */
 export async function ensureBeatAnalysis(asset: AudioAsset, buffer: AudioBuffer): Promise<NonNullable<AudioAsset['beatAnalysis']>> {
   if (asset.beatAnalysis) return asset.beatAnalysis;
-  const result = await new Promise<ReturnType<typeof import('../rhythm/beatTrack').trackBeats>>((resolve, reject) => {
-    const worker = new Worker(new URL('../workers/beats.worker.ts', import.meta.url), { type: 'module' });
-    worker.onmessage = (e: MessageEvent<BeatsResponse>) => {
-      worker.terminate();
-      if (e.data.ok) resolve(e.data.result);
-      else reject(new Error(e.data.message));
-    };
-    worker.onerror = (e) => {
-      worker.terminate();
-      reject(new Error(e.message || 'Beat analysis failed.'));
-    };
-    const msg: BeatsRequest = { channels: bufferChannels(buffer).map((c) => c.slice()), sampleRate: buffer.sampleRate };
-    worker.postMessage(msg, msg.channels.map((c) => c.buffer));
-  });
+  const req: BeatsRequest = { channels: bufferChannels(buffer), sampleRate: buffer.sampleRate };
+  const result = await runAnalysis(() => new BeatsWorker(), req, (r) => trackBeats(r.channels, r.sampleRate));
   const analysis = { bpm: result.bpm, beats: result.beats, tempo: result.tempo, confidence: result.confidence };
   await updateAsset({ ...asset, beatAnalysis: analysis });
   return analysis;

@@ -29,7 +29,7 @@ export function ComingSoonPage({ kind }: { kind: keyof typeof COPY }) {
           ))}
         </ul>
         <p className="faint" style={{ marginBottom: 0 }}>
-          This mode is planned next. In the meantime, make and save melodies in <a href="#/create">Create</a>; they will be playable here once it is ready.
+          This mode is planned next. In the meantime, make and save melodies in <a href="#create">Create</a>; they will be playable here once it is ready.
         </p>
       </div>
     </div>

@@ -21,3 +21,5 @@ Newest last. Each entry: decision, why, and what would make us revisit it.
 **D-009 Hash router, no routing library.** Seven screens, static hosting friendly.
 
 **D-010 Exercise engine is movement-generic.** Per the owner's references, exercises are not just seated feet: lanes map to body parts or tap types (left/right foot, palm/fingertips, HIIT moves). A movement definition carries its own safe minimum interval, so fast songs automatically use every 2nd or 4th beat.
+
+**D-011 Ship as one self-contained HTML file.** The owner wants to try it instantly and drop it into any site, engine webview or video app, without `npm install`. `vite-plugin-singlefile` inlines JS/CSS, and workers are imported with `?worker&inline` (blob URLs) with a main-thread fallback. Storage falls back to memory, routing uses plain `#name` hashes plus in-app navigation, and `window.confirm` / `sessionStorage` are avoided because sandboxes block them. Revisit if the bundle grows past a few MB (then split assets and host normally).

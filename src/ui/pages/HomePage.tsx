@@ -23,11 +23,14 @@ export function HomePage() {
           Sing, hum or whistle the melody stuck in your head. Musicise picks out the notes, lets you tidy them up, and plays them back on a real-sounding instrument.
         </p>
         <div className="row" style={{ marginTop: 18 }}>
-          <a className="btn primary" href="#/create">
-            <Icon name="mic" /> Start humming
+          <a className="btn primary" href="#create-sample">
+            <Icon name="sparkle" /> Try it now with a sample hum
           </a>
-          <a className="btn" href="#/library">
-            <Icon name="library" /> Your library
+          <a className="btn" href="#create">
+            <Icon name="mic" /> Hum your own
+          </a>
+          <a className="btn" href="#exercise-quick">
+            <Icon name="exercise" /> 1-minute desk workout
           </a>
         </div>
         <div className="flow" aria-label="What you can do">
@@ -48,7 +51,7 @@ export function HomePage() {
         <div className="page-head" style={{ marginBottom: 14 }}>
           <h2>Recent songs</h2>
           {recent && recent.length > 0 && (
-            <a href="#/library" className="btn ghost small">
+            <a href="#library" className="btn ghost small">
               See all
             </a>
           )}
@@ -60,7 +63,7 @@ export function HomePage() {
         ) : (
           <div className="grid grid-3">
             {recent.map((c) => (
-              <a key={c.id} className="card song-card" href={`#/studio/${c.id}`} style={{ textDecoration: 'none', color: 'inherit' }}>
+              <a key={c.id} className="card song-card" href={`#studio-${c.id}`} style={{ textDecoration: 'none', color: 'inherit' }}>
                 <MiniRoll notes={c.tracks[0]?.notes ?? []} />
                 <h3>{c.title}</h3>
                 <span className="faint" style={{ fontSize: 13 }}>

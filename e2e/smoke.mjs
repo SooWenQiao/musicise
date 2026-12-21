@@ -2,7 +2,7 @@
 // Usage: npm run build && npm run e2e   (CHROME_PATH overrides the browser)
 import { chromium } from 'playwright-core';
 import { preview } from 'vite';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 
 const CHROME = process.env.CHROME_PATH ?? '/usr/bin/google-chrome';
 const OUT = process.env.E2E_OUT ?? 'e2e/screenshots';
@@ -34,7 +34,7 @@ try {
   await page.goto(`http://localhost:${PORT}/#/create`);
   await page.getByRole('button', { name: 'Try a sample hum' }).click();
   await page.getByRole('button', { name: 'Turn into melody' }).click();
-  await page.waitForURL(/#\/studio\//, { timeout: 30000 });
+  await page.waitForURL(/#studio-/, { timeout: 30000 });
   await page.getByText(/notes$/).first().waitFor();
   const noteCount = await page.locator('.note-rect').count();
   step(`sample hum transcribed into ${noteCount} notes`);
@@ -84,8 +84,8 @@ try {
   await page.getByRole('button', { name: 'Turn into melody' }).waitFor();
   step('microphone recording captured and decoded');
   await page.getByRole('button', { name: 'Turn into melody' }).click();
-  await Promise.race([page.waitForURL(/#\/studio\//, { timeout: 30000 }), page.getByRole('alert').waitFor({ timeout: 30000 })]);
-  step(`fake-mic analysis finished: ${page.url().includes('studio') ? 'melody created' : await page.getByRole('alert').textContent()}`);
+  await Promise.race([page.waitForURL(/#studio-/, { timeout: 30000 }), page.getByRole('alert').waitFor({ timeout: 30000 })]);
+  step(`fake-mic analysis finished: ${page.url().includes("studio") ? 'melody created' : await page.getByRole('alert').textContent()}`);
 
   // ---------------- Workflow B: exercise ----------------
   for (const [name, file] of [['Seated foot rhythm', '06-exercise-feet'], ['Table hand drumming', '07-exercise-hands'], ['Cardio intervals', '08-exercise-cardio']]) {
@@ -127,6 +127,52 @@ try {
   if (Math.abs(Number(bpmText) - 120) > 3) throw new Error(`expected ~120 BPM, got ${bpmText}`);
   await page.waitForTimeout(5000);
   await shot('10-exercise-import');
+
+  // ---------------- Instant play ----------------
+  await page.goto(`http://localhost:${PORT}/#home`);
+  await page.getByRole('link', { name: /Try it now/ }).click();
+  await page.waitForURL(/#studio-/, { timeout: 30000 });
+  step('home "Try it now" lands in the studio with a melody');
+
+  // Single-file build inside a locked-down sandboxed iframe (no storage, no mic, no same-origin)
+  const html = readFileSync('dist/index.html', 'utf8');
+  const host = await browser.newPage({ viewport: { width: 1280, height: 860 } });
+  host.on('pageerror', (e) => errors.push('sandbox: ' + String(e)));
+  host.on('console', (m) => console.log('[sandbox console]', m.type(), m.text()));
+  await host.route('http://embed.test/**', (r) =>
+    r.fulfill({
+      contentType: 'text/html',
+      body: r.request().url().endsWith('/app.html') ? html : `<body style="margin:0"><iframe id="f" src="/app.html" sandbox="allow-scripts" style="border:0;width:100vw;height:100vh"></iframe></body>`,
+    }),
+  );
+  await host.goto('http://embed.test/host.html');
+  const f = host.frameLocator('#f');
+  await f.getByText('Saving is off in this view').waitFor();
+  await f.getByRole('link', { name: /Try it now/ }).click();
+  await f.getByRole('radio', { name: /Polished/ }).waitFor({ timeout: 30000 }).catch(async (e) => { await host.screenshot({ path: `${OUT}/sandbox-fail.png` }); throw e; });
+  await host.screenshot({ path: `${OUT}/11-sandboxed-studio.png` });
+  step('single-file build runs in a sandboxed iframe (memory storage, inline worker)');
+  await f.getByRole('link', { name: 'Create' }).click();
+  const recBtn = f.getByRole('button', { name: 'Start recording' });
+  if (await recBtn.isDisabled()) {
+    const why = await f.locator('.capture .notice').first().textContent();
+    step(`microphone in sandbox: disabled with message "${why}"`);
+  } else {
+  await recBtn.click();
+  const micOutcome = await Promise.race([
+    f.getByRole('alert').waitFor().then(() => 'explained'),
+    f.getByRole('button', { name: 'Stop recording' }).waitFor().then(() => 'recording'),
+  ]);
+  if (micOutcome === 'recording') await f.getByRole('button', { name: 'Stop recording' }).click();
+  step(`microphone in sandbox: ${micOutcome === 'explained' ? 'blocked, with a clear message' : 'allowed by this browser'}`);
+  }
+  await f.getByRole('link', { name: 'Exercise' }).click();
+  await f.getByRole('button', { name: 'Start workout' }).click();
+  await f.locator('canvas.stage').waitFor();
+  await host.waitForTimeout(4000);
+  await host.screenshot({ path: `${OUT}/12-sandboxed-exercise.png` });
+  step('exercise runs in the sandboxed iframe');
+  await host.close();
 
   if (errors.length) throw new Error(`console errors:\n${errors.join('\n')}`);
   console.log('E2E PASS');

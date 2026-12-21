@@ -14,8 +14,12 @@ import { PianoRoll } from '../components/PianoRoll';
 import { MiniRoll } from '../components/MiniRoll';
 import { downloadBytes, loadAssetBuffer, safeFilename } from '../analysis';
 import { useToast } from '../toast';
+import { takeWarnings } from '../handoff';
 
 type Listen = 'instrument' | 'voice' | 'both';
+
+/** Hosts like Claude artifacts sandbox the page and refuse .mid/.wav downloads. */
+const exportBlocked = typeof window !== 'undefined' && ('claude' in window || /claude/i.test(location.hostname));
 
 const sameMelody = (a: MusicalNote[], b: MusicalNote[]) =>
   a.length === b.length && a.every((n, i) => n.pitch === b[i].pitch && Math.abs(n.start - b[i].start) < 1e-6 && Math.abs(n.duration - b[i].duration) < 1e-6);
@@ -34,7 +38,7 @@ function StudioPicker() {
     <div className="page">
       <div className="page-head">
         <h1>Studio</h1>
-        <a className="btn primary" href="#/create">
+        <a className="btn primary" href="#create">
           <Icon name="mic" /> New idea
         </a>
       </div>
@@ -43,14 +47,14 @@ function StudioPicker() {
       ) : items.length === 0 ? (
         <div className="card empty">
           <p>The studio is where you shape a melody. Start by humming one.</p>
-          <a className="btn primary" href="#/create">
+          <a className="btn primary" href="#create">
             Capture an idea
           </a>
         </div>
       ) : (
         <div className="grid grid-3">
           {items.map((c) => (
-            <a key={c.id} className="card song-card" href={`#/studio/${c.id}`} style={{ textDecoration: 'none', color: 'inherit' }}>
+            <a key={c.id} className="card song-card" href={`#studio-${c.id}`} style={{ textDecoration: 'none', color: 'inherit' }}>
               <MiniRoll notes={c.tracks[0]?.notes ?? []} />
               <h3>{c.title}</h3>
             </a>
@@ -95,11 +99,7 @@ function Studio({ id }: { id: string }) {
       setInstrument(c.tracks[0]?.instrument ?? 'piano');
       setBpm(c.tempo.segments[0]?.bpm ?? 100);
       setSavedSnapshot(snapshot(c.title, c.tracks[0]?.instrument ?? 'piano', c.tempo.segments[0]?.bpm ?? 100, c.tracks[0]?.notes ?? []));
-      const w = sessionStorage.getItem(`warnings:${c.id}`);
-      if (w) {
-        setWarnings(JSON.parse(w));
-        sessionStorage.removeItem(`warnings:${c.id}`);
-      }
+      setWarnings(takeWarnings(c.id));
       if (c.sourceAssetId) {
         try {
           const b = await loadAssetBuffer(c.sourceAssetId);
@@ -259,7 +259,7 @@ function Studio({ id }: { id: string }) {
       <div className="page">
         <div className="card empty">
           <p>We couldn't find that song. It may have been deleted.</p>
-          <a className="btn" href="#/library">
+          <a className="btn" href="#library">
             Go to library
           </a>
         </div>
@@ -281,10 +281,14 @@ function Studio({ id }: { id: string }) {
           </div>
         </div>
         <div className="row">
-          <button className="btn" onClick={() => downloadBytes(notesToMidi(notes, tempo!, { name: title, program: 0 }), `${safeFilename(title)}.mid`, 'audio/midi')} disabled={!notes.length}>
+          {exportBlocked ? (
+            <span className="chip" title="This view doesn't allow file downloads">MIDI / WAV export: open the full app</span>
+          ) : (
+            <>
+              <button className="btn" onClick={() => downloadBytes(notesToMidi(notes, tempo!, { name: title, program: 0 }), `${safeFilename(title)}.mid`, 'audio/midi')} disabled={!notes.length}>
             <Icon name="download" /> MIDI
-          </button>
-          <button
+              </button>
+              <button
             className="btn"
             disabled={!notes.length}
             onClick={async () => {
@@ -293,7 +297,9 @@ function Studio({ id }: { id: string }) {
             }}
           >
             <Icon name="download" /> WAV
-          </button>
+              </button>
+            </>
+          )}
           <button className="btn primary" onClick={save} disabled={!dirty}>
             <Icon name="save" /> Save
           </button>

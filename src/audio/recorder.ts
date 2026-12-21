@@ -39,6 +39,17 @@ export class MicRecorder {
     return typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined';
   }
 
+  /** False when the page is embedded somewhere that blocks the microphone (e.g. a sandboxed iframe). */
+  static isAllowedHere(): boolean {
+    const d = document as Document & { featurePolicy?: { allowsFeature(f: string): boolean }; permissionsPolicy?: { allowsFeature(f: string): boolean } };
+    const policy = d.permissionsPolicy ?? d.featurePolicy;
+    try {
+      return policy ? policy.allowsFeature('microphone') : true;
+    } catch {
+      return true;
+    }
+  }
+
   async start(): Promise<void> {
     if (!MicRecorder.isSupported()) throw new RecorderError('unsupported', 'Recording is not supported in this browser.');
     try {
@@ -48,7 +59,7 @@ export class MicRecorder {
     } catch (e) {
       const name = (e as DOMException).name;
       if (name === 'NotAllowedError' || name === 'SecurityError')
-        throw new RecorderError('denied', 'Microphone access was blocked. Allow it in your browser’s site settings and try again.');
+        throw new RecorderError('denied', 'Microphone access was blocked. Allow it in your browser’s site settings. If Musicise is embedded in another page, open it in its own tab, or import a recording instead.');
       if (name === 'NotFoundError') throw new RecorderError('no-device', 'No microphone was found.');
       throw new RecorderError('failed', 'Could not start the microphone.');
     }

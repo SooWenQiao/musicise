@@ -9,6 +9,7 @@ import { Icon } from '../components/Icon';
 import { Waveform } from '../components/Waveform';
 import { createCompositionFromAsset, defaultTitle, storeAudio } from '../analysis';
 import { navigate } from '../router';
+import { setWarnings } from '../handoff';
 
 const MAX_SEC = 60;
 
@@ -19,7 +20,7 @@ type State =
   | { s: 'review'; cap: Captured }
   | { s: 'analyzing'; cap: Captured };
 
-export function CreatePage() {
+export function CreatePage({ autoSample = false }: { autoSample?: boolean }) {
   const [state, setState] = useState<State>({ s: 'idle' });
   const [error, setError] = useState<string | null>(null);
   const [level, setLevel] = useState<number[]>(Array(24).fill(0));
@@ -28,11 +29,21 @@ export function CreatePage() {
   const rec = useRef<MicRecorder | null>(null);
   const previewSrc = useRef<AudioBufferSourceNode | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const micBlocked = !MicRecorder.isSupported() || !MicRecorder.isAllowedHere();
 
   useEffect(() => () => {
     rec.current?.cancel();
     previewSrc.current?.stop();
   }, []);
+
+  // "Try it now" from Home: run the sample hum straight through to the studio
+  const autoRan = useRef(false);
+  useEffect(() => {
+    if (!autoSample || autoRan.current) return;
+    autoRan.current = true;
+    void analyse(makeDemo());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoSample]);
 
   // Level meter + timer while recording
   useEffect(() => {
@@ -106,14 +117,18 @@ export function CreatePage() {
     }
   }
 
-  async function useDemo() {
-    setError(null);
+  function makeDemo(): Captured {
     const ctx = getAudioContext();
     const samples = demoHum(ctx.sampleRate);
     const buffer = ctx.createBuffer(1, samples.length, ctx.sampleRate);
     buffer.getChannelData(0).set(samples);
     const blob = new Blob([encodeWav([samples], ctx.sampleRate) as BlobPart], { type: 'audio/wav' });
-    setState({ s: 'review', cap: { buffer, blob, name: 'Sample hum', kind: 'import' } });
+    return { buffer, blob, name: 'Sample hum', kind: 'import' };
+  }
+
+  function useDemo() {
+    setError(null);
+    setState({ s: 'review', cap: makeDemo() });
   }
 
   async function togglePreview(buffer: AudioBuffer) {
@@ -155,8 +170,8 @@ export function CreatePage() {
       const instrument = await getSetting<InstrumentId>('defaultInstrument', 'piano');
       try {
         const { composition, warnings } = await createCompositionFromAsset(asset, cap.buffer, instrument);
-        sessionStorage.setItem(`warnings:${composition.id}`, JSON.stringify(warnings));
-        navigate(`studio/${composition.id}`);
+        setWarnings(composition.id, warnings);
+        navigate(`studio-${composition.id}`);
       } catch (e) {
         setError(`${(e as Error).message} Your recording was still saved to your library.`);
         setState({ s: 'review', cap });
@@ -187,6 +202,8 @@ export function CreatePage() {
       {(state.s === 'idle' || state.s === 'recording') && (
         <section className="card capture">
           <button
+            disabled={micBlocked && state.s !== 'recording'}
+            style={micBlocked && state.s !== 'recording' ? { opacity: 0.35, cursor: 'not-allowed' } : undefined}
             className={`rec-btn ${state.s === 'recording' ? 'recording' : ''}`}
             onClick={state.s === 'recording' ? stopRecording : startRecording}
             aria-label={state.s === 'recording' ? 'Stop recording' : 'Start recording'}
@@ -207,13 +224,22 @@ export function CreatePage() {
             </>
           ) : (
             <>
-              <h2>Tap to start humming</h2>
-              {!MicRecorder.isSupported() && <p className="notice">This browser can't record audio. You can still import a recording.</p>}
+              <h2>{micBlocked ? 'Try a sample, or import a recording' : 'Tap to start humming'}</h2>
+              {!MicRecorder.isSupported() && (
+                <p className="notice">
+                  {window.self !== window.top || !window.isSecureContext
+                    ? 'Recording isn’t available in this embedded view. Open Musicise in its own tab to hum, or try the sample and import options below.'
+                    : 'This browser can’t record audio. You can still import a recording.'}
+                </p>
+              )}
+              {MicRecorder.isSupported() && !MicRecorder.isAllowedHere() && (
+                <p className="notice">The microphone is blocked where this page is embedded. Open Musicise in its own browser tab to hum, or import a recording below.</p>
+              )}
               <div className="row" style={{ justifyContent: 'center' }}>
                 <button className="btn" onClick={() => fileInput.current?.click()}>
                   <Icon name="upload" /> Import a recording
                 </button>
-                <button className="btn ghost" onClick={useDemo}>
+                <button className={`btn ${micBlocked ? 'primary' : 'ghost'}`} onClick={useDemo}>
                   <Icon name="sparkle" /> Try a sample hum
                 </button>
               </div>

@@ -18,7 +18,7 @@ const LENGTHS = [1, 3, 5];
 const LOOKAHEAD: Record<Difficulty, number> = { gentle: 3, steady: 2.4, energetic: 1.9 };
 const COUNT_IN = 3; // seconds of silence before the music starts
 
-export function ExercisePage() {
+export function ExercisePage({ quickStart = false }: { quickStart?: boolean }) {
   const [phase, setPhase] = useState<Phase>({ p: 'setup' });
   const [routineId, setRoutineId] = useState(ROUTINES[0].id);
   const [difficulty, setDifficulty] = useState<Difficulty>('steady');
@@ -37,6 +37,16 @@ export function ExercisePage() {
   };
   useEffect(refresh, []);
 
+  // "Quick workout" from Home: seated feet, starter groove, 1 minute
+  const quickRan = useRef(false);
+  useEffect(() => {
+    if (!quickStart || quickRan.current) return;
+    quickRan.current = true;
+    setMinutes(1);
+    void start({ kind: 'starter' }, 1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [quickStart]);
+
   async function importSong(file: File) {
     setError(null);
     try {
@@ -49,20 +59,20 @@ export function ExercisePage() {
     }
   }
 
-  async function start() {
+  async function start(pick: MusicChoice = choice, mins: number = minutes) {
     setError(null);
     setPhase({ p: 'preparing' });
     try {
-      const target = minutes * 60;
+      const target = mins * 60;
       let music: SessionMusic;
       let buffer: AudioBuffer | null = null;
-      if (choice.kind === 'starter') music = starterGroove(target);
-      else if (choice.kind === 'song') {
-        const c = songs.find((s) => s.id === choice.id);
+      if (pick.kind === 'starter') music = starterGroove(target);
+      else if (pick.kind === 'song') {
+        const c = songs.find((s) => s.id === pick.id);
         if (!c || !(c.tracks[0]?.notes.length ?? 0)) throw new Error('That song has no notes yet.');
         music = musicFromComposition(c, target);
       } else {
-        const asset = imports.find((a) => a.id === choice.id);
+        const asset = imports.find((a) => a.id === pick.id);
         if (!asset) throw new Error('That song could not be found.');
         setStatus('Loading the song…');
         buffer = await loadAssetBuffer(asset.id);
@@ -113,7 +123,7 @@ export function ExercisePage() {
             Musicise shows the moves; it doesn't track whether you did them.
           </p>
           <div className="row" style={{ justifyContent: 'center' }}>
-            <button className="btn primary" onClick={start}>
+            <button className="btn primary" onClick={() => start()}>
               Go again
             </button>
             <button className="btn" onClick={() => setPhase({ p: 'setup' })}>
@@ -216,7 +226,7 @@ export function ExercisePage() {
       <div className="notice" style={{ marginBottom: 18, maxWidth: 720 }}>
         General activity guidance, not medical advice or therapy. Move within a comfortable range and stop if anything hurts or you feel unwell.
       </div>
-      <button className="btn primary" onClick={start} disabled={phase.p === 'preparing'} style={{ padding: '12px 26px', fontSize: 17 }}>
+      <button className="btn primary" onClick={() => start()} disabled={phase.p === 'preparing'} style={{ padding: '12px 26px', fontSize: 17 }}>
         {phase.p === 'preparing' ? <div className="spinner" style={{ width: 18, height: 18 }} /> : <Icon name="play" />}
         {phase.p === 'preparing' ? status || 'Preparing…' : 'Start workout'}
       </button>
