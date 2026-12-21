@@ -29,7 +29,7 @@ Workflow A (hum → melody) and Workflow B (music → guided exercise) both work
 - Changing speed makes the voice overlay/playback no longer line up (warned in UI).
 
 ## Blockers
-Push to GitHub (SooWenQiao/Musicise, approved by owner) is waiting for the Claude GitHub App to be given access to that repo.
+Push to GitHub (SooWenQiao/Musicise, approved by owner) is refused until the Claude GitHub App is installed on that repo. Local main is already rebased onto the remote "Initial commit", so `git push -u origin main` is all that is left.
 
 ## Next action
 1. Push to GitHub once access is granted.
